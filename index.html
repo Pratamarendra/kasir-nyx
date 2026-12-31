@@ -31,6 +31,7 @@ function makeRun(){
   runner.getReport=function(token){call('report',{token:token});};
   runner.createOrder=function(token,payload){call('create',{token:token,payload:JSON.stringify(payload)});};
   runner.deleteOrder=function(token,id){call('delete',{token:token,id:id});};
+  runner.updateOrderStatus=function(token,id,status){call('status',{token:token,id:id,status:status});};
   return runner;
 }
 Object.defineProperty(google.script,'run',{get:makeRun});
@@ -88,6 +89,8 @@ Object.defineProperty(google.script,'run',{get:makeRun});
   .pill.warn{background:#fdf0e3;color:#b46a1f}
   .cancel{margin-top:10px;background:#fff;border:1.5px solid #e0a49f;color:#b3261e;border-radius:10px;padding:8px 14px;font-weight:700;cursor:pointer}
   .cancel:active{background:#fdecea}
+  .done{margin-top:10px;margin-right:8px;background:#0e7c86;border:1.5px solid #0e7c86;color:#fff;border-radius:10px;padding:8px 14px;font-weight:700;cursor:pointer}
+  .done:active{background:#0a5f67}
   .quick{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
   .quick button{padding:9px 13px;border-radius:999px;border:1.5px solid #c3d0dd;background:#fff;font-weight:700;color:#334e68;cursor:pointer}
   .quick button:active{background:#e6f4f6;border-color:#0e7c86}
@@ -306,7 +309,7 @@ function loadOrders(){
       '<div class="sub">'+esc(o.tanggal)+' '+esc(o.jam)+(o.nama?' · '+esc(o.nama):'')+' · '+esc(o.caraBayar)+
       ' <span class="pill'+(o.statusBayar==='sudah bayar'?'':' warn')+'">'+esc(o.statusBayar)+'</span>'+
       ' <span class="pill'+(o.status==='selesai'?'':' warn')+'">'+esc(o.status)+'</span>'+
-      (o.catatan?'<br>'+esc(o.catatan):'')+'</div><button class="cancel" data-cancel="'+o.id+'">Batalkan pesanan</button></div>';
+      (o.catatan?'<br>'+esc(o.catatan):'')+'</div>'+(o.status==='selesai'?'':'<button class="done" data-done="'+o.id+'">Sudah selesai</button>')+'<button class="cancel" data-cancel="'+o.id+'">Batalkan pesanan</button></div>';
     }).join('');
   }).withFailureHandler(function(err){fail($('orderList'),err);}).getOrders(token);
 }
@@ -342,6 +345,15 @@ $('uangQuick').addEventListener('click',function(e){
   if(!v)return;
   $('uang').value = v==='pas' ? totals().total : Number(v);
   refresh();
+});
+
+$('orderList').addEventListener('click',function(e){
+  var id=e.target.getAttribute&&e.target.getAttribute('data-done');
+  if(!id)return;
+  e.target.disabled=true;e.target.textContent='Menyimpan…';
+  google.script.run.withSuccessHandler(function(){loadOrders();})
+    .withFailureHandler(function(err){alert(err&&err.message?err.message:'Gagal menyimpan');loadOrders();})
+    .updateOrderStatus(token,Number(id),'selesai');
 });
 
 if (token) {
