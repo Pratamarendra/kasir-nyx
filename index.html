@@ -146,7 +146,7 @@ Object.defineProperty(google.script,'run',{get:makeRun});
       </div>
       <div id="uangWrap">
         <label>Uang diterima (Rp)</label>
-        <input id="uang" type="number" inputmode="numeric" placeholder="cth: 20000">
+        <input id="uang" type="text" inputmode="numeric" placeholder="cth: 20.000">
         <div class="quick" id="uangQuick">
           <button data-uang="pas">Uang pas</button>
           <button data-uang="5000">5 ribu</button>
@@ -195,7 +195,7 @@ function refresh(){
   $('totalQty').textContent = t.qty + ' item';
   $('totalRp').textContent = rp(t.total);
   $('saveBtn').disabled = t.qty === 0;
-  var uang = Number($('uang').value)||0;
+  var uang = Number(String($('uang').value).replace(/[^0-9]/g,''))||0;
   $('kembalianMsg').textContent = (sudahBayar && caraBayar==='tunai' && uang>0)
     ? (uang >= t.total ? 'Kembalian ' + rp(uang - t.total) : 'Uang kurang ' + rp(t.total - uang)) : '';
   $('kembalianMsg').className = 'msg ' + (uang >= t.total ? 'ok' : 'err');
@@ -259,7 +259,7 @@ function segWire(id, fn){
 }
 segWire('caraSeg', function(v){ caraBayar = v; $('uangWrap').style.display = v==='tunai' ? '' : 'none'; });
 segWire('bayarSeg', function(v){ sudahBayar = v === '1'; });
-$('uang').addEventListener('input', refresh);
+$('uang').addEventListener('input', function(){ var d=String(this.value).replace(/[^0-9]/g,''); this.value=d?Number(d).toLocaleString('id-ID'):''; refresh(); });
 
 $('saveBtn').addEventListener('click', function(){
   var btn = this;
@@ -268,7 +268,7 @@ $('saveBtn').addEventListener('click', function(){
   if(!items.length) return;
   var idemKey = Date.now().toString(36)+Math.random().toString(36).slice(2,10);
   var payload = {items:items, namaPembeli:$('nama').value.trim(), caraBayar:caraBayar,
-    sudahBayar:sudahBayar, uangDiterima:Number($('uang').value)||0,
+    sudahBayar:sudahBayar, uangDiterima:Number(String($('uang').value).replace(/[^0-9]/g,''))||0,
     catatan:$('catatan').value.trim(), idemKey:idemKey};
   cart = {}; $('nama').value=''; $('uang').value=''; $('catatan').value='';
   renderMenu(); refresh();
@@ -353,7 +353,7 @@ $('orderList').addEventListener('click',function(e){
 $('uangQuick').addEventListener('click',function(e){
   var v=e.target.getAttribute&&e.target.getAttribute('data-uang');
   if(!v)return;
-  $('uang').value = v==='pas' ? totals().total : Number(v);
+  $('uang').value = (v==='pas' ? totals().total : Number(v)).toLocaleString('id-ID');
   refresh();
 });
 
