@@ -19,13 +19,15 @@ function makeRun(){
     Object.keys(params).forEach(function(k){q.push(k+'='+encodeURIComponent(params[k]));});
     var sc=document.createElement('script');
     var done=false;
-    window[cb]=function(res){done=true;delete window[cb];sc.remove();
+    var timer=setTimeout(function(){if(!done){done=true;delete window[cb];sc.remove();if(fail)fail(new Error('Koneksi lambat, coba lagi'));}},20000);
+    window[cb]=function(res){if(done)return;done=true;clearTimeout(timer);delete window[cb];sc.remove();
       if(res.ok){if(ok)ok(res.data);}else if(fail)fail(new Error(res.error));};
-    sc.onerror=function(){if(!done&&fail)fail(new Error('Koneksi gagal, coba lagi'));};
+    sc.onerror=function(){if(!done){done=true;clearTimeout(timer);if(fail)fail(new Error('Koneksi gagal, coba lagi'));}};
     sc.src=API+'?'+q.join('&');
     document.head.appendChild(sc);
   }
   runner.login=function(pin){call('login',{pin:pin});};
+  runner.bootstrap=function(token){call('bootstrap',{token:token});};
   runner.getMenu=function(token){call('menu',{token:token});};
   runner.getOrders=function(token){call('orders',{token:token});};
   runner.getReport=function(token){call('report',{token:token});};
@@ -173,7 +175,9 @@ Object.defineProperty(google.script,'run',{get:makeRun});
 
 <script>
 var token = sessionStorage.getItem('kasirToken') || '';
+var cachedOrders=null, cachedReport=null;
 var menu = [];
+try{var cm=JSON.parse(localStorage.getItem('kasirMenu')||'null'); if(cm&&cm.length) menu=cm;}catch(e){}
 var cart = {};
 var caraBayar = 'tunai';
 var sudahBayar = true;
@@ -232,7 +236,7 @@ $('pinBtn').addEventListener('click', function(){
   var btn = this; btn.disabled = true; btn.textContent = 'Memeriksa…';
   google.script.run
     .withSuccessHandler(function(res){
-      token = res.token; menu = res.menu;
+      token = res.token; menu = res.menu; cachedOrders=res.orders||null; cachedReport=res.report||null; try{localStorage.setItem('kasirMenu',JSON.stringify(menu));}catch(e){}
       sessionStorage.setItem('kasirToken', token);
       btn.disabled = false; btn.textContent = 'Masuk';
       showKasir();
@@ -258,14 +262,20 @@ segWire('bayarSeg', function(v){ sudahBayar = v === '1'; });
 $('uang').addEventListener('input', refresh);
 
 $('saveBtn').addEventListener('click', function(){
-  var btn = this; btn.disabled = true; btn.textContent = 'Mencatat…';
+  var btn = this;
   var items = menu.filter(function(m){ return cart[m.id] > 0; })
                   .map(function(m){ return {id:m.id, qty:cart[m.id]}; });
+  if(!items.length) return;
+  var idemKey = Date.now().toString(36)+Math.random().toString(36).slice(2,10);
+  var payload = {items:items, namaPembeli:$('nama').value.trim(), caraBayar:caraBayar,
+    sudahBayar:sudahBayar, uangDiterima:Number($('uang').value)||0,
+    catatan:$('catatan').value.trim(), idemKey:idemKey};
+  cart = {}; $('nama').value=''; $('uang').value=''; $('catatan').value='';
+  renderMenu(); refresh();
+  var mm=$('orderMsg'); mm.textContent='Mencatat pesanan…'; mm.className='msg';
   google.script.run
     .withSuccessHandler(function(res){
-      btn.textContent = 'Catat pesanan';
-      cart = {}; $('nama').value=''; $('uang').value=''; $('catatan').value='';
-      renderMenu(); refresh();
+      cachedOrders=null; cachedReport=null;
       var m = $('orderMsg');
       m.textContent = 'Pesanan #' + res.id + ' tercatat, total ' + rp(res.total) +
         (res.kembalian !== '' && res.kembalian !== null ? ', kembalian ' + rp(res.kembalian) : '') + '.';
@@ -273,20 +283,14 @@ $('saveBtn').addEventListener('click', function(){
       window.scrollTo({top:0, behavior:'smooth'});
     })
     .withFailureHandler(function(err){
-      btn.disabled = false; btn.textContent = 'Catat pesanan';
+      items.forEach(function(it){cart[it.id]=(cart[it.id]||0)+it.qty;});
+      renderMenu(); refresh();
       fail($('orderMsg'), err);
       if (String(err && err.message).indexOf('PIN') >= 0) {
         sessionStorage.removeItem('kasirToken'); location.reload();
       }
     })
-    .createOrder(token, {
-      items: items,
-      namaPembeli: $('nama').value.trim(),
-      caraBayar: caraBayar,
-      sudahBayar: sudahBayar,
-      uangDiterima: Number($('uang').value)||0,
-      catatan: $('catatan').value.trim()
-    });
+    .createOrder(token, payload);
 });
 
 function showTab(name){
@@ -300,9 +304,8 @@ function showTab(name){
 }
 $('tabs').addEventListener('click',function(e){var t=e.target.getAttribute&&e.target.getAttribute('data-tab');if(t)showTab(t);});
 function esc(x){var d=document.createElement('div');d.textContent=String(x||'');return d.innerHTML;}
-function loadOrders(){
-  $('orderList').textContent='Memuat…';
-  google.script.run.withSuccessHandler(function(list){
+function renderOrders(list){
+    cachedOrders=list;
     if(!list.length){$('orderList').textContent='Belum ada pesanan.';return;}
     $('orderList').innerHTML=list.map(function(o){
       return '<div class="order"><div class="top"><span>#'+o.id+' · '+esc(o.item)+'</span><span>'+rp(o.total)+'</span></div>'+
@@ -311,11 +314,14 @@ function loadOrders(){
       ' <span class="pill'+(o.status==='selesai'?'':' warn')+'">'+esc(o.status)+'</span>'+
       (o.catatan?'<br>'+esc(o.catatan):'')+'</div>'+(o.status==='selesai'?'':'<button class="done" data-done="'+o.id+'">Sudah selesai</button>')+'<button class="cancel" data-cancel="'+o.id+'">Batalkan pesanan</button></div>';
     }).join('');
-  }).withFailureHandler(function(err){fail($('orderList'),err);}).getOrders(token);
 }
-function loadReport(){
-  $('reportBox').textContent='Memuat…';
-  google.script.run.withSuccessHandler(function(r){
+function loadOrders(){
+  if(cachedOrders) renderOrders(cachedOrders); else $('orderList').textContent='Memuat…';
+  google.script.run.withSuccessHandler(renderOrders)
+    .withFailureHandler(function(err){if(!cachedOrders)fail($('orderList'),err);}).getOrders(token);
+}
+function renderReport(r){
+    cachedReport=r;
     var cara=Object.keys(r.perCaraBayar).map(function(k){return esc(k)+': <b>'+rp(r.perCaraBayar[k])+'</b>';}).join(' · ')||'belum ada';
     var rows=r.tujuhHari.map(function(d){return '<tr><td>'+esc(d.tanggal)+'</td><td>'+d.pesanan+'</td><td>'+rp(d.omzet)+'</td></tr>';}).join('');
     $('reportBox').innerHTML=
@@ -327,7 +333,11 @@ function loadReport(){
       '<div class="stat"><small>Belum selesai</small><b>'+r.belumSelesai+'</b></div></div>'+
       '<div class="card"><h2>Per cara bayar hari ini</h2><p>'+cara+'</p>'+
       '<h2 style="margin-top:18px">7 hari terakhir</h2><table><tr><th>Tanggal</th><th>Pesanan</th><th>Omzet</th></tr>'+rows+'</table></div>';
-  }).withFailureHandler(function(err){fail($('reportBox'),err);}).getReport(token);
+}
+function loadReport(){
+  if(cachedReport) renderReport(cachedReport); else $('reportBox').textContent='Memuat…';
+  google.script.run.withSuccessHandler(renderReport)
+    .withFailureHandler(function(err){if(!cachedReport)fail($('reportBox'),err);}).getReport(token);
 }
 
 $('orderList').addEventListener('click',function(e){
@@ -335,7 +345,7 @@ $('orderList').addEventListener('click',function(e){
   if(!id)return;
   if(!confirm('Batalkan pesanan #'+id+'? Pesanan akan dihapus dari database.'))return;
   e.target.disabled=true;e.target.textContent='Membatalkan…';
-  google.script.run.withSuccessHandler(function(){loadOrders();})
+  google.script.run.withSuccessHandler(function(){cachedOrders=null;cachedReport=null;loadOrders();})
     .withFailureHandler(function(err){alert(err&&err.message?err.message:'Gagal membatalkan');loadOrders();})
     .deleteOrder(token,Number(id));
 });
@@ -351,16 +361,19 @@ $('orderList').addEventListener('click',function(e){
   var id=e.target.getAttribute&&e.target.getAttribute('data-done');
   if(!id)return;
   e.target.disabled=true;e.target.textContent='Menyimpan…';
-  google.script.run.withSuccessHandler(function(){loadOrders();})
+  google.script.run.withSuccessHandler(function(){cachedOrders=null;cachedReport=null;loadOrders();})
     .withFailureHandler(function(err){alert(err&&err.message?err.message:'Gagal menyimpan');loadOrders();})
     .updateOrderStatus(token,Number(id),'selesai');
 });
 
 if (token) {
+  if(menu.length) showKasir();
   google.script.run
-    .withSuccessHandler(function(m){ menu = m; showKasir(); })
-    .withFailureHandler(function(){ sessionStorage.removeItem('kasirToken'); token=''; })
-    .getMenu(token);
+    .withSuccessHandler(function(res){ menu=res.menu; cachedOrders=res.orders; cachedReport=res.report;
+      try{localStorage.setItem('kasirMenu',JSON.stringify(menu));}catch(e){}
+      showKasir(); })
+    .withFailureHandler(function(){ sessionStorage.removeItem('kasirToken'); token=''; location.reload(); })
+    .bootstrap(token);
 }
 </script>
 </body>
