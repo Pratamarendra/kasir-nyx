@@ -201,7 +201,7 @@ function refresh(){
     ? (uang >= t.total ? 'Kembalian ' + rp(uang - t.total) : 'Uang kurang ' + rp(t.total - uang)) : '';
   $('kembalianMsg').className = 'msg ' + (uang >= t.total ? 'ok' : 'err');
 }
-var MENU_IMG={1:'img/bakso.jpg',2:'img/jelly.jpg',3:'img/esteh.jpg',4:'img/lemon.jpg',5:'img/jeruk.jpg',6:'img/milktea.jpg',7:'img/coffee.jpg'};
+var MENU_IMG={1:'https://pratamarendra.github.io/kasir-nyx/img/bakso.jpg',2:'https://pratamarendra.github.io/kasir-nyx/img/jelly.jpg',3:'https://pratamarendra.github.io/kasir-nyx/img/esteh.jpg',4:'https://pratamarendra.github.io/kasir-nyx/img/lemon.jpg',5:'https://pratamarendra.github.io/kasir-nyx/img/jeruk.jpg',6:'https://pratamarendra.github.io/kasir-nyx/img/milktea.jpg',7:'https://pratamarendra.github.io/kasir-nyx/img/coffee.jpg'};
 function renderMenu(){
   var g = $('menuGrid'); g.innerHTML = '';
   menu.forEach(function(m){
