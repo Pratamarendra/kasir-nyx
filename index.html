@@ -375,6 +375,23 @@ if (token) {
     .withFailureHandler(function(){ sessionStorage.removeItem('kasirToken'); token=''; location.reload(); })
     .bootstrap(token);
 }
+
+var polling=false;
+function pollRealtime(){
+  if(!token||document.hidden||polling) return;
+  polling=true;
+  google.script.run
+    .withSuccessHandler(function(res){ polling=false; menu=res.menu; cachedOrders=res.orders; cachedReport=res.report;
+      try{localStorage.setItem('kasirMenu',JSON.stringify(menu));}catch(e){}
+      renderMenu(); refresh();
+      if(!$('pesananView').classList.contains('hidden')) renderOrders(cachedOrders);
+      if(!$('laporanView').classList.contains('hidden')) renderReport(cachedReport);
+    })
+    .withFailureHandler(function(){ polling=false; })
+    .bootstrap(token);
+}
+setInterval(pollRealtime,5000);
+document.addEventListener('visibilitychange',function(){ if(!document.hidden) pollRealtime(); });
 </script>
 </body>
 </html>
